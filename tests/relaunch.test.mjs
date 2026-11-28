@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   parseMacAntigravityProcess,
   parsePsElapsedSeconds,
+  parseWinAntigravityProcess,
   shouldTriggerColdStartRelaunch,
 } from '../src/relaunch.mjs';
 
@@ -30,6 +31,38 @@ test('parseMacAntigravityProcess finds main Electron process and ignores Helper 
 
   const withFlag = '  200 00:06 /Applications/Antigravity.app/Contents/MacOS/Antigravity --remote-debugging-port=0';
   assert.equal(parseMacAntigravityProcess(withFlag)?.hasDebugPort, true);
+});
+
+test('parseWinAntigravityProcess finds main Windows process and ignores renderer/utility children', () => {
+  const winJson = JSON.stringify([
+    {
+      ProcessId: 4002,
+      ExecutablePath: 'C:\\Users\\alice\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe',
+      CommandLine: '"Antigravity.exe" --type=renderer --lang=ko',
+      ElapsedSec: 4,
+    },
+    {
+      ProcessId: 4001,
+      ExecutablePath: 'C:\\Users\\alice\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe',
+      CommandLine: '"C:\\Users\\alice\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe"',
+      ElapsedSec: 5,
+    },
+  ]);
+
+  assert.deepEqual(parseWinAntigravityProcess(winJson), {
+    pid: 4001,
+    elapsedSec: 5,
+    appPath: 'C:\\Users\\alice\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe',
+    hasDebugPort: false,
+  });
+
+  const withFlag = JSON.stringify({
+    ProcessId: 4010,
+    ExecutablePath: 'C:\\Users\\alice\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe',
+    CommandLine: '"Antigravity.exe" --remote-debugging-port=0',
+    ElapsedSec: 3,
+  });
+  assert.equal(parseWinAntigravityProcess(withFlag)?.hasDebugPort, true);
 });
 
 test('shouldTriggerColdStartRelaunch enforces cold-start window, debug-flag check, and cooldown', () => {

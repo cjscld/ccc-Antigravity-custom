@@ -73,6 +73,50 @@ export function parseMacAntigravityProcess(psOutput) {
   return null;
 }
 
+/**
+ * Parses JSON output from PowerShell `Get-CimInstance Win32_Process` for Antigravity.exe
+ * and selects the main Electron browser process (no `--type=` child flag).
+ */
+export function parseWinAntigravityProcess(rawJson, nowMs = Date.now()) {
+  if (!rawJson) return null;
+  let parsed;
+  try {
+    parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+  } catch {
+    return null;
+  }
+
+  const list = Array.isArray(parsed) ? parsed : [parsed];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const pid = Number(item.ProcessId);
+    const exePath = typeof item.ExecutablePath === 'string' ? item.ExecutablePath.trim() : '';
+    const cmdLine = typeof item.CommandLine === 'string' ? item.CommandLine : '';
+    if (!Number.isInteger(pid) || pid <= 0 || !exePath) continue;
+    if (!/Antigravity\.exe$/i.test(exePath)) continue;
+    if (/--type=/i.test(cmdLine)) continue;
+
+    let elapsedSec = null;
+    if (typeof item.ElapsedSec === 'number' && Number.isFinite(item.ElapsedSec)) {
+      elapsedSec = Math.max(0, Math.round(item.ElapsedSec));
+    } else if (typeof item.CreationDateIso === 'string') {
+      const createdMs = Date.parse(item.CreationDateIso);
+      if (Number.isFinite(createdMs)) {
+        elapsedSec = Math.max(0, Math.round((nowMs - createdMs) / 1000));
+      }
+    }
+
+    const hasDebugPort = /--remote-debugging-port(?:=\d+)?\b/i.test(cmdLine);
+    return {
+      pid,
+      elapsedSec,
+      appPath: exePath,
+      hasDebugPort,
+    };
+  }
+  return null;
+}
+
 export function shouldTriggerColdStartRelaunch({
   enabled,
   processInfo,
@@ -125,6 +169,40 @@ export function inspectMacAntigravityProcess() {
   }
 }
 
+export function inspectWinAntigravityProcess() {
+  if (process.platform !== 'win32') return null;
+  try {
+    const psScript = [
+      "$ProgressPreference = 'SilentlyContinue'",
+      '$now = Get-Date',
+      '$procs = @(Get-CimInstance Win32_Process -Filter "Name = \'Antigravity.exe\'" | ForEach-Object {',
+      '  [pscustomobject]@{',
+      '    ProcessId = $_.ProcessId',
+      '    ExecutablePath = $_.ExecutablePath',
+      '    CommandLine = $_.CommandLine',
+      '    ElapsedSec = if ($_.CreationDate) { [int](($now - $_.CreationDate).TotalSeconds) } else { $null }',
+      '  }',
+      '})',
+      'if ($procs.Count -gt 0) { $procs | ConvertTo-Json -Compress }',
+    ].join('\n');
+
+    const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+    const out = execFileSync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+      {
+        encoding: 'utf8',
+        timeout: 5000,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    );
+    return parseWinAntigravityProcess(out.trim());
+  } catch {
+    return null;
+  }
+}
+
 export function spawnDetachedMacRelaunch({
   appPath = '/Applications/Antigravity.app',
   targetPid,
@@ -137,8 +215,6 @@ export function spawnDetachedMacRelaunch({
   if (!fs.existsSync(resolvedApp)) return false;
   if (!Number.isInteger(targetPid) || targetPid <= 0) return false;
 
-  // Detached one-shot helper ignores HUP/TERM while Antigravity quits, waits strictly on
-  // the exact main PID (`kill -0`), pauses briefly for LaunchServices cleanup, then reopens.
   const script = [
     'trap "" HUP TERM',
     'APP_PATH="$1"',
@@ -163,13 +239,49 @@ export function spawnDetachedMacRelaunch({
   return true;
 }
 
+export function spawnDetachedWinRelaunch({ appPath, targetPid } = {}) {
+  if (!appPath || !fs.existsSync(appPath)) return false;
+  if (!Number.isInteger(targetPid) || targetPid <= 0) return false;
+
+  const escapedExe = appPath.replace(/'/g, "''");
+  const psScript = [
+    `$targetPid = ${targetPid}`,
+    `$exePath = '${escapedExe}'`,
+    '$p = Get-Process -Id $targetPid -ErrorAction SilentlyContinue',
+    'if ($p) { $null = $p.CloseMainWindow() }',
+    'for ($i = 0; $i -lt 60; $i++) {',
+    '  if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) { break }',
+    '  Start-Sleep -Milliseconds 250',
+    '}',
+    'if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) {',
+    '  Start-Sleep -Milliseconds 700',
+    "  Start-Process -FilePath $exePath -ArgumentList '--remote-debugging-port=0'",
+    '}',
+  ].join('\n');
+
+  const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+  const child = spawn(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
+    {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    },
+  );
+  child.unref();
+  return true;
+}
+
 export function maybeAutoRelaunchCdp({ enabled, dataDir, logger = console }) {
-  if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin' && process.platform !== 'win32') {
     return { triggered: false, reason: 'unsupported-platform' };
   }
 
   const statePath = path.join(dataDir, 'last-relaunch.json');
-  const processInfo = inspectMacAntigravityProcess();
+  const processInfo = process.platform === 'darwin'
+    ? inspectMacAntigravityProcess()
+    : inspectWinAntigravityProcess();
   const lastAttempt = readLastRelaunchAttempt(statePath);
   const decision = shouldTriggerColdStartRelaunch({
     enabled,
@@ -187,10 +299,10 @@ export function maybeAutoRelaunchCdp({ enabled, dataDir, logger = console }) {
     appPath: processInfo.appPath,
   });
 
-  const spawned = spawnDetachedMacRelaunch({
-    appPath: processInfo.appPath,
-    targetPid: processInfo.pid,
-  });
+  const spawned = process.platform === 'darwin'
+    ? spawnDetachedMacRelaunch({ appPath: processInfo.appPath, targetPid: processInfo.pid })
+    : spawnDetachedWinRelaunch({ appPath: processInfo.appPath, targetPid: processInfo.pid });
+
   if (spawned) {
     logger.log(
       `[antigravity-custom] Cold-start without CDP detected (pid=${processInfo.pid}, age=${processInfo.elapsedSec}s); gracefully relaunching with --remote-debugging-port=0.`,

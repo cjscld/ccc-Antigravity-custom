@@ -79,11 +79,13 @@ async function main() {
     })()`);
 
     console.log(JSON.stringify(result, null, 2));
+    // Fresh installs with 0 prior conversations hide the "Conversations / 최근" header, so 5+ matches is valid.
+    const minSidebar = 5;
     if (expectStock) {
-      if (result.sidebarCount < EXPECTED_SIDEBAR_EN.length || result.gauge?.mounted || result.hasStyle) {
+      if (result.sidebarCount < minSidebar || result.gauge?.mounted || result.hasStyle) {
         process.exitCode = 1;
       }
-    } else if (result.sidebarCount < EXPECTED_SIDEBAR_KO.length || !result.gauge?.mounted) {
+    } else if (result.sidebarCount < minSidebar || !result.gauge?.mounted) {
       process.exitCode = 1;
     }
   } finally {

@@ -20,8 +20,9 @@ test('parseDevToolsActivePort parses standard Chromium port file', () => {
 });
 
 test('getCandidateDevToolsPortFiles covers macOS, Windows, and Linux', () => {
+  const norm = (p) => p.replace(/\\/g, '/');
   const mac = getCandidateDevToolsPortFiles({ platform: 'darwin', homedir: '/Users/alice', env: {} });
-  assert.ok(mac.some((p) => p.includes('/Users/alice/Library/Application Support/Antigravity/DevToolsActivePort')));
+  assert.ok(mac.some((p) => norm(p).includes('/Users/alice/Library/Application Support/Antigravity/DevToolsActivePort')));
 
   const win = getCandidateDevToolsPortFiles({
     platform: 'win32',
@@ -31,7 +32,7 @@ test('getCandidateDevToolsPortFiles covers macOS, Windows, and Linux', () => {
   assert.ok(win.some((p) => p.includes('Antigravity') && p.endsWith('DevToolsActivePort')));
 
   const linux = getCandidateDevToolsPortFiles({ platform: 'linux', homedir: '/home/alice', env: {} });
-  assert.ok(linux.some((p) => p.includes('/home/alice/.config/Antigravity/DevToolsActivePort')));
+  assert.ok(linux.some((p) => norm(p).includes('/home/alice/.config/Antigravity/DevToolsActivePort')));
 });
 
 test('selectMainTargets filters out DevTools, splash data URLs, and non-page targets', () => {

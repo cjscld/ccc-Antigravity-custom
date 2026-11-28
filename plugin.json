@@ -1,0 +1,7 @@
+{
+  "name": "antigravity-custom",
+  "version": "0.1.0",
+  "author": "CCC",
+  "repository": "https://github.com/cjscld/ccc-Antigravity-custom",
+  "description": "Minimal Korean sidebar localization, circular context window gauge, and lightweight task-status translation for Google Antigravity."
+}

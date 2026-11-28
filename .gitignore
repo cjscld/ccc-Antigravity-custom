@@ -1,0 +1,18 @@
+# macOS / OS
+.DS_Store
+Thumbs.db
+
+# Node / runtime / logs
+node_modules/
+*.log
+.env
+.env.*
+
+# Local user config & secrets (never commit API keys)
+config.local.json
+*.secret.json
+
+# Scratch / temporary / internal plans
+tmp/
+trash/
+docs/

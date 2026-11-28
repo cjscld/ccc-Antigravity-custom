@@ -1,0 +1,21 @@
+{
+  "name": "antigravity-custom",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "Minimal Korean sidebar localization, circular context window gauge, and lightweight status translation for Google Antigravity.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cjscld/ccc-Antigravity-custom.git"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/daemon.mjs",
+    "cli": "node src/cli.mjs",
+    "inspect": "node scripts/inspect-dom.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node --check src/config.mjs && node --check src/cdp-client.mjs && node --check src/translator.mjs && node --check src/context-provider.mjs && node --check src/relaunch.mjs && node --check src/daemon.mjs && node --check src/cli.mjs && node --check src/injected/overlay.js && node --test tests/*.test.mjs"
+  }
+}
